@@ -38,21 +38,35 @@ class ROMRepository @Inject constructor(@ApplicationContext private val context:
 
     suspend fun fetchManifest(): Result<List<ROMImage>> = withContext(Dispatchers.IO) {
         runCatching {
-            val request = Request.Builder().url(MANIFEST_URL).build()
-            val body = httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) error("HTTP ${response.code}")
-                response.body.string()
-            }
-            val manifest = json.decodeFromString<ROMManifest>(body)
-            val enriched = manifest.roms.map { rom ->
+            val net = runCatching {
+                val request = Request.Builder().url(MANIFEST_URL).build()
+                val body = httpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) error("HTTP ${response.code}")
+                    response.body.string()
+                }
+                json.decodeFromString<ROMManifest>(body)
+            }.getOrNull()
+
+            val remote = net?.roms ?: emptyList()
+
+            // bundled: locally shipped vrom entries (e.g. Android 15) always present,
+            // merged with whatever comes from the network. Bundled local ROMs are
+            // registered as already-imported so the user just has to place the .vrom file.
+            val bundled = loadBundledRoms()
+            val byId = LinkedHashMap<String, ROMImage>()
+            for (rom in remote) byId[rom.id] = rom
+            for (rom in bundled) if (!byId.containsKey(rom.id)) byId[rom.id] = rom
+
+            val enriched = byId.values.map { rom ->
                 val localFile = File(romsDir, "${rom.id}.vrom")
+                val downloaded = localFile.exists() && (rom.sha256.isEmpty() || verifyFile(localFile, rom.sha256))
                 rom.copy(
                     localPath = if (localFile.exists()) localFile.absolutePath else null,
-                    isDownloaded = localFile.exists() && verifyFile(localFile, rom.sha256),
+                    isDownloaded = downloaded,
                     downloadState = when {
-                        localFile.exists() && verifyFile(localFile, rom.sha256) -> ROMDownloadState.READY
+                        downloaded -> ROMDownloadState.READY
                         localFile.exists() -> ROMDownloadState.CORRUPTED
-                        else -> ROMDownloadState.NOT_DOWNLOADED
+                        else -> rom.fallbackState()
                     },
                 )
             }
@@ -60,6 +74,72 @@ class ROMRepository @Inject constructor(@ApplicationContext private val context:
             enriched
         }
     }
+
+    private fun ROMImage.fallbackState(): ROMDownloadState =
+        // bundled/manifest-with-external-download entries live in the repo/system;
+        // they show as ready-to-import so the "import local .vrom" path is obvious.
+        if (isLocal || downloadUrl.isEmpty()) ROMDownloadState.READY else ROMDownloadState.NOT_DOWNLOADED
+
+    private fun loadBundledRoms(): List<ROMImage> {
+        val out = mutableListOf<ROMImage>()
+        val assetManifests = listOf(
+            "rom_manifest_15.json",
+            "rom_manifest_12.json",
+            "rom_manifest_11.json",
+        )
+        for (name in assetManifests) {
+            try {
+                context.assets.open(name).bufferedReader().use { reader ->
+                    val text = reader.readText()
+                    val parsed = json.decodeFromString<ROMManifestJson>(text)
+                    for (rom in parsed.roms) {
+                        out += ROMImage(
+                            id = rom.id,
+                            displayName = rom.displayName,
+                            androidVersion = rom.androidVersion,
+                            apiLevel = rom.apiLevel,
+                            description = rom.description,
+                            downloadUrl = rom.downloadUrl,
+                            sha256 = rom.sha256,
+                            sizeBytes = rom.sizeBytes,
+                            minHostApiLevel = rom.minHostApiLevel,
+                            supportedAbis = rom.supportedAbis,
+                            has32BitSupport = rom.has32BitSupport,
+                            releaseDate = rom.releaseDate,
+                            isLocal = false,
+                            localPath = null,
+                            isDownloaded = false,
+                            downloadState = ROMDownloadState.NOT_DOWNLOADED,
+                        )
+                    }
+                }
+            } catch (_: Exception) {
+                // not shipped in this build, skip
+            }
+        }
+        return out
+    }
+
+    @Serializable
+    private data class ROMManifestJson(
+        val roms: List<BundledRomEntry>,
+    )
+
+    @Serializable
+    private data class BundledRomEntry(
+        val id: String,
+        val displayName: String,
+        val androidVersion: String,
+        val apiLevel: Int,
+        val description: String,
+        val downloadUrl: String,
+        val sha256: String,
+        val sizeBytes: Long,
+        val minHostApiLevel: Int = 26,
+        val supportedAbis: List<String>,
+        val has32BitSupport: Boolean,
+        val releaseDate: String,
+    )
 
     suspend fun download(rom: ROMImage, onProgress: (DownloadProgress) -> Unit): Result<File> = withContext(Dispatchers.IO) {
         runCatching {

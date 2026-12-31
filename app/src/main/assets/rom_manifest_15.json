@@ -1,0 +1,18 @@
+{
+  "roms": [
+    {
+      "id": "vine-rom-15",
+      "displayName": "Android 15",
+      "androidVersion": "15",
+      "apiLevel": 35,
+      "description": "AOSP Android 15 ranchu build (identify kernel - custom build)",
+      "downloadUrl": "https://github.com/kai23-ai/VineOS-Android15/releases/download/v1/vine-rom-15.vrom",
+      "sha256": "REPLACE_WITH_SHA256_OF_VROM",
+      "sizeBytes": 1500000000,
+      "minHostApiLevel": 26,
+      "supportedAbis": ["arm64-v8a", "armeabi-v7a"],
+      "has32BitSupport": true,
+      "releaseDate": "2026-12-31"
+    }
+  ]
+}
