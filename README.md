@@ -106,11 +106,13 @@ host/guest compatibility matrix.
 | `vine-rom-9` | Android 9.0 Pie | 28 | ✅ | 🔴 Planned |
 | `vine-rom-11` | Android 11 | 30 | ✅ | 🔴 Planned |
 | `vine-rom-12` | Android 12 | 31 | ✅ | 🔴 Planned |
+| `vine-rom-15` | Android 15 | 35 | ✅ | 🔴 Planned (this fork) |
 
 ROMs are built from AOSP targeting the `ranchu` virtual device board and
 distributed as `.vrom` archives. See
 [docs/BUILDING.md](docs/BUILDING.md#building-aosp-rom-images) for the ROM
-build guide.
+build guide. For Android 15 specifically see
+[docs/BUILDING_ANDROID15.md](docs/BUILDING_ANDROID15.md).
 
 ---
 
